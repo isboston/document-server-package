@@ -1,0 +1,23 @@
+name: Inspect release plugin package
+on:
+  push:
+    branches: [verify/44-plugin-package]
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Download and inspect DEB
+        run: |
+          set -eu
+          curl -fsSL --retry 3 https://github.com/Euro-Office/DocumentServer/releases/download/v9.3.8/euro-office-documentserver_9.3.8-0_amd64.deb -o package.deb
+          dpkg-deb --fsys-tarfile package.deb | tar -t > files.txt
+          grep '/sdkjs-plugins/' files.txt > plugins.txt || true
+          echo 'Plugin entries:'
+          cat plugins.txt
+          echo 'Defaults:'
+          dpkg-deb --fsys-tarfile package.deb | tar -xO --wildcards '*/sdkjs-plugins/plugin-list-default.json' || true
+          echo
+          echo 'Package metadata:'
+          dpkg-deb -f package.deb Package Version
