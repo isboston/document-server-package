@@ -21,3 +21,20 @@ jobs:
           echo
           echo 'Package metadata:'
           dpkg-deb -f package.deb Package Version
+      - name: Run release plugin manager offline
+        run: |
+          set -eu
+          mkdir extracted empty
+          dpkg-deb --fsys-tarfile package.deb | tar -x -C extracted --wildcards '*/server/tools/pluginsmanager' '*/server/FileConverter/bin/*'
+          tool=$(find extracted -path '*/server/tools/pluginsmanager' -type f | head -1)
+          lib=$(find extracted -path '*/server/FileConverter/bin' -type d | head -1)
+          echo 'Plugin manager linked libraries:'
+          LD_LIBRARY_PATH="$PWD/$lib" ldd "$tool" | grep 'not found' || true
+          echo 'Offline update with release package paths:'
+          set +e
+          sudo unshare -n env LD_LIBRARY_PATH="$PWD/$lib" "$PWD/$tool" --directory=""$PWD/empty/"" --update=""$PWD/empty/plugin-list-default.json""
+          status=$?
+          set -e
+          echo "plugin manager exit=$status"
+          echo "Files after offline update:"
+          find empty -mindepth 1 -maxdepth 3 -print
