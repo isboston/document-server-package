@@ -1,0 +1,29 @@
+name: RPM reinstall
+on:
+  push:
+    branches: [verify/rpm-reinstall]
+permissions:
+  contents: read
+jobs:
+  database:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        db: [postgres, mysql]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 5
+      - name: Prepare disposable database
+        run: |
+          command -v rpmbuild || (sudo apt-get update -qq && sudo apt-get install -y rpm)
+          sudo systemctl start ${{ matrix.db == 'postgres' && 'postgresql' || 'mysql' }}
+          mkdir -p server/schema/{postgresql,mysql} npm
+          for db in postgresql mysql; do
+            for sql in createdb removetbl; do
+              curl -fsSL "https://raw.githubusercontent.com/Euro-Office/server/96d8f1dac272989eebeac6eff77f6ba8a0f3da4b/schema/$db/$sql.sql" -o "server/schema/$db/$sql.sql"
+            done
+          done
+      - run: bash test/reinstall-ci.sh ${{ matrix.db }}
