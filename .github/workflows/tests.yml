@@ -1,13 +1,13 @@
 # SPDX-FileCopyrightText: 2026 Euro-Office contributors
 # SPDX-License-Identifier: AGPL-3.0-only
 
-name: Tests
+name: Verify DEB removal with nginx
 
 on:
   pull_request:
   push:
     branches:
-      - main
+      - verify/deb-nginx-removal
 
 permissions: {}
 
@@ -54,3 +54,54 @@ jobs:
           id ds > /dev/null 2>&1 || sudo useradd --system ds
           sudo bash test/without-runuser.sh bash test/flush-cache-arguments.sh
           sudo bash test/without-runuser.sh bash test/generate-allfonts-as-ds.sh
+
+  removal:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 3
+          persist-credentials: false
+      - name: Render and test DEB removal on main and with the fix
+        run: |
+          for version in main fixed; do
+            if [ "$version" = main ]; then
+              git restore --source=68b24643b01b2dd499753759f54a1f2b148d2876 -- deb/template/{pre,post}rm.m4
+            else
+              git restore -- deb/template/{pre,post}rm.m4
+            fi
+            make -sB deb/build/debian/prerm deb/build/debian/postrm
+            for scenario in missing stopped absent normal both; do
+              echo "Testing $version $scenario"
+              docker run --rm --network none -v "$PWD/deb/build/debian:/scripts:ro" -i debian:bookworm-slim bash -es -- "$version" "$scenario" <<'SH'
+          mkdir -p /tmp/pkg/DEBIAN /etc/nginx/conf.d
+          printf 'Package: eo-test\nVersion: 1\nArchitecture: all\nMaintainer: Test <test@example.org>\nDescription: Stub for dpkg removal test\n' > /tmp/pkg/DEBIAN/control
+          install -m755 /scripts/prerm /scripts/postrm /tmp/pkg/DEBIAN/
+          dpkg-deb --build /tmp/pkg /tmp/test.deb
+          dpkg -i /tmp/test.deb
+          ln -s /bin/true /usr/local/bin/documentserver-prepare4shutdown.sh
+          touch /tmp/target
+          case $2 in missing|both) ;; *) ln -s /tmp/target /etc/nginx/conf.d/ds.conf ;; esac
+          result=0
+          case $2 in stopped|both) result=1 ;; absent) result=127 ;; esac
+          printf '#!/bin/sh\necho "$*" >>/tmp/service.log\nexit %s\n' "$result" >/usr/local/sbin/service
+          chmod +x /usr/local/sbin/service
+          rc=0
+          dpkg --remove eo-test >/tmp/result 2>&1 || rc=$?
+          cat /tmp/result
+          if [ "$1" = main ] && [ "$2" != normal ]; then
+            test "$rc" != 0
+            case $2 in missing|both) grep -F 'ds.conf' /tmp/result ;; *) grep -F 'post-removal' /tmp/result ;; esac
+          else
+            test "$rc" = 0
+            test ! -L /etc/nginx/conf.d/ds.conf
+            test -f /tmp/target
+            grep -Fx 'nginx reload' /tmp/service.log
+          fi
+          SH
+            done
+          done
+      - run: bash test/service-scripts.sh
+      - run: bash test/licence-metadata.sh
