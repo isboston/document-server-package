@@ -1,13 +1,13 @@
 # SPDX-FileCopyrightText: 2026 Euro-Office contributors
 # SPDX-License-Identifier: AGPL-3.0-only
 
-name: Tests
+name: Verify RPM database ports
 
 on:
   pull_request:
   push:
     branches:
-      - main
+      - verify/rpm-upgrade-db-port
 
 permissions: {}
 
@@ -54,3 +54,24 @@ jobs:
           id ds > /dev/null 2>&1 || sudo useradd --system ds
           sudo bash test/without-runuser.sh bash test/flush-cache-arguments.sh
           sudo bash test/without-runuser.sh bash test/generate-allfonts-as-ds.sh
+
+  ports:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 3
+          persist-credentials: false
+      - name: Reproduce both missing ports on main
+        run: |
+          git show 68b24643b01b2dd499753759f54a1f2b148d2876:rpm/common.spec > /tmp/main.spec
+          if bash test/rpm-ports22.sh /tmp/main.spec > /tmp/before; then exit 1; fi
+          cat /tmp/before
+          grep -Fx 'Missing -p55432' /tmp/before
+          grep -Fx 'Missing -P13306' /tmp/before
+      - name: Verify PostgreSQL and MySQL with configured and default ports
+        run: bash test/rpm-ports22.sh
+      - run: bash test/service-scripts.sh
+      - run: bash test/licence-metadata.sh
