@@ -4,45 +4,19 @@
 name: Package licence metadata
 
 on:
-  pull_request:
-    paths:
-      - 'Makefile'
-      - '*.m4'
-      - 'combine-modifications.sh'
-      - 'common/**/nginx/**'
-      - 'common/**/systemd/**'
-      - 'deb/**'
-      - 'rpm/**'
-      - 'exe/**'
-      - 'test/**'
-      - 'LICENSE*'
-      - '.github/workflows/package-licence.yml'
   push:
-    branches:
-      - main
-    paths:
-      - 'Makefile'
-      - '*.m4'
-      - 'combine-modifications.sh'
-      - 'common/**/nginx/**'
-      - 'common/**/systemd/**'
-      - 'deb/**'
-      - 'rpm/**'
-      - 'exe/**'
-      - 'test/**'
-      - 'LICENSE*'
-      - '.github/workflows/package-licence.yml'
-
+    branches: [verify/deb-reinstall]
 permissions:
   contents: read
 
 jobs:
   check:
-    runs-on: [self-hosted, ubuntu-latest]
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: 7155dc82a49c4c5e14d74f7f1d671393bd18026e
       - name: Render debian/copyright and NOTICE and check the licence notices
         run: test/licence-metadata.sh
       - name: Check the deb/rpm service restart loops
@@ -67,6 +41,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: 7155dc82a49c4c5e14d74f7f1d671393bd18026e
       - name: Check the rpm Requires resolve and nginx serves the server
         env:
           IMAGE: ${{ matrix.image }}

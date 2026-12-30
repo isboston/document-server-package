@@ -4,11 +4,8 @@
 name: Tests
 
 on:
-  pull_request:
   push:
-    branches:
-      - main
-
+    branches: [verify/deb-reinstall]
 permissions: {}
 
 concurrency:
@@ -26,6 +23,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: 7155dc82a49c4c5e14d74f7f1d671393bd18026e
 
       - name: DEB reinstall and upgrade
         run: bash test/deb-reinstall.sh

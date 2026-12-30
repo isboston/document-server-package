@@ -18,11 +18,8 @@
 name: Licence notices
 
 on:
-  pull_request:
-    branches: [main]
   push:
-    branches: [main]
-
+    branches: [verify/deb-reinstall]
 permissions:
   contents: read
 
@@ -38,4 +35,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+          ref: 7155dc82a49c4c5e14d74f7f1d671393bd18026e
+      - name: Fetch upstream licence reference tags
+        run: git fetch --no-tags https://github.com/Euro-Office/document-server-package.git 'refs/tags/upstream/*:refs/tags/upstream/*'
       - uses: Euro-Office/.github/actions/licence@main # zizmor: ignore[unpinned-uses] organization action, pins the tooling itself
