@@ -36,4 +36,6 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
           ref: 486d47f0cd408f0f1528d4cc02218e8e9b664a25
+      - name: Fetch upstream licence reference tags
+        run: git fetch --no-tags https://github.com/Euro-Office/document-server-package.git 'refs/tags/upstream/*:refs/tags/upstream/*'
       - uses: Euro-Office/.github/actions/licence@main # zizmor: ignore[unpinned-uses] organization action, pins the tooling itself
