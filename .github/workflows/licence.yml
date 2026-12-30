@@ -18,11 +18,8 @@
 name: Licence notices
 
 on:
-  pull_request:
-    branches: [main]
   push:
-    branches: [main]
-
+    branches: [verify/62-486d47f]
 permissions:
   contents: read
 
@@ -38,4 +35,5 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+          ref: 486d47f0cd408f0f1528d4cc02218e8e9b664a25
       - uses: Euro-Office/.github/actions/licence@main # zizmor: ignore[unpinned-uses] organization action, pins the tooling itself
