@@ -1,0 +1,131 @@
+name: DEB transactions
+on:
+  push:
+    branches: [verify/deb-databases]
+permissions:
+  contents: read
+jobs:
+  database:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        db: [postgres, mysql, mariadb]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+          ref: 7155dc82a49c4c5e14d74f7f1d671393bd18026e
+      - name: Build DEBs and test with dpkg
+        run: |
+          bash -s -- ${{ matrix.db }} <<'SCRIPT'
+          set -euo pipefail
+          db=$1
+          work=$(mktemp -d)
+          cd "$work"
+          case "$db" in
+            postgres)
+              sudo systemctl start postgresql
+              sudo -u postgres psql -c "CREATE ROLE eo_deb LOGIN PASSWORD 'testonly'"
+              sudo -u postgres createdb -O eo_deb eo_deb
+              client=(env PGPASSWORD=testonly psql -h127.0.0.1 -Ueo_deb -At -v ON_ERROR_STOP=1)
+              schema=postgresql
+              port=5432 ;;
+            mysql)
+              sudo systemctl start mysql
+              mysql -uroot -proot -e "CREATE DATABASE eo_deb; CREATE USER 'eo_deb'@'localhost' IDENTIFIED BY 'testonly'; GRANT ALL ON eo_deb.* TO 'eo_deb'@'localhost'"
+              port=3306
+              schema=mysql ;;
+            mariadb)
+              docker run -d --name maria -p 127.0.0.1:3307:3306 -e MARIADB_RANDOM_ROOT_PASSWORD=1 -e MARIADB_USER=eo_deb -e MARIADB_PASSWORD=testonly -e MARIADB_DATABASE=eo_deb mariadb:11.4
+              port=3307
+              schema=mysql ;;
+          esac
+          if [[ $schema = mysql ]]; then
+            client=(mysql -h127.0.0.1 -P"$port" -ueo_deb -ptestonly -N eo_deb)
+            for i in {1..60}; do "${client[@]}" -e 'SELECT 1' 2>/dev/null && break; sleep 2; done
+            "${client[@]}" -e 'SELECT VERSION()'
+          fi
+          mkdir -p "server/schema/$schema" pkg/DEBIAN
+          for sql in createdb removetbl; do
+            curl --retry 3 -fsSL "https://raw.githubusercontent.com/Euro-Office/server/96d8f1dac272989eebeac6eff77f6ba8a0f3da4b/schema/$schema/$sql.sql" -o "server/schema/$schema/$sql.sql"
+          done
+          cache=$work/App_Data/cache/files/data/doc
+          build() {
+            local version=$1
+            cat > pkg/DEBIAN/control <<EOF
+          Package: eo-deb-reinstall-probe
+          Version: $version
+          Architecture: all
+          Maintainer: Test <test@example.invalid>
+          Description: Disposable postinst transaction probe
+          EOF
+            m4 -D M4_PRODUCT_NAME=documentserver -D M4_PACKAGE_VERSION="$version" -D M4_ONLYOFFICE_VALUE=documentserver -D M4_DS_ADMINPANEL_ENABLE=0 template > rendered
+            {
+              echo '#!/bin/bash'
+              echo 'set -e'
+              echo 'echo "postinst $1 previous=${2:-fresh}"'
+              echo 'echo "${2:-fresh}" > '$work'/previous'
+              sed -n '/^OLD_VERSION=/,/^create_local_configs()/{ /^create_local_configs()/!p; }
+                      /^install_db()/,/^save_db_params()/{ /^save_db_params()/!p; }' rendered
+              cat <<EOF
+          DIR=$work
+          APP_DIR=$work
+          JSON_BIN=true
+          DB_TYPE=$db
+          DB_HOST=127.0.0.1
+          DB_PORT=$port
+          DB_NAME=eo_deb
+          DB_USER=eo_deb
+          DB_PWD=testonly
+          CLUSTER_MODE=false
+          install_db
+          EOF
+              sed -n '/^[[:space:]]*CACHE_PATH=/,/^$/p' rendered
+              echo 'exit 0'
+            } >pkg/DEBIAN/postinst
+            chmod 755 pkg/DEBIAN/postinst
+            dpkg-deb --root-owner-group --build pkg "$version.deb"
+          }
+          install() {
+            sudo dpkg -i "$1.deb"
+            test "$(cat previous)" = "$2"
+          }
+          seed() {
+            echo "INSERT INTO doc_changes VALUES ('t','doc',1,'u','u','user','saved',CURRENT_TIMESTAMP)" | "${client[@]}"
+            mkdir -p "$cache"
+            echo pending > "$cache/changes"
+          }
+          verify() {
+            n=$(echo 'SELECT COUNT(*) FROM doc_changes' | "${client[@]}")
+            file=absent
+            if [[ -e $cache/changes ]]; then file=$(cat "$cache/changes"); fi
+            echo "$db: rows=$n cache=$file expected=$1/$2"
+            [[ $n = "$1" && $file = "$2" ]]
+          }
+          cd "$GITHUB_WORKSPACE"
+          git show HEAD^:deb/template/postinst.m4 > "$work/template"
+          cd "$work"
+          build 1.0-1
+          install 1.0-1 fresh
+          seed
+          install 1.0-1 1.0-1
+          verify 0 absent
+          cp "$GITHUB_WORKSPACE/deb/template/postinst.m4" template
+          for version in 1.0-1 1.0-2 1.1-2; do build "$version"; done
+          seed
+          install 1.0-1 1.0-1
+          verify 1 pending
+          install 1.0-2 1.0-1
+          verify 0 absent
+          seed
+          install 1.0-2 1.0-2
+          verify 1 pending
+          install 1.1-2 1.0-2
+          verify 0 absent
+          seed
+          install 1.0-1 1.1-2
+          verify 0 absent
+          SCRIPT
